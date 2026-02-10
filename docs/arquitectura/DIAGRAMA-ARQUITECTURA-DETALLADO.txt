@@ -1,0 +1,250 @@
+===============================================================================
+DIAGRAMA DE ARQUITECTURA - PHARMA SUITE
+Clean Architecture + DDD + Ports & Adapters + CQRS
+===============================================================================
+
+┌─────────────────────────────────────────────────────────────────────────┐
+│                           CAPA WEB (API REST)                           │
+│                                                                         │
+│  ┌─────────────┐  ┌─────────────┐  ┌──────────────┐  ┌──────────────┐│
+│  │ Controllers │  │ Security    │  │ Exception    │  │ DTOs         ││
+│  │ REST        │  │ JWT Filter  │  │ Handlers     │  │ Request/     ││
+│  │             │  │ JWT Util    │  │ @Controller  │  │ Response     ││
+│  │             │  │ Config      │  │ Advice       │  │              ││
+│  └──────┬──────┘  └─────────────┘  └──────────────┘  └──────────────┘│
+│         │                                                              │
+│         │ Llama a Use Cases                                           │
+└─────────┼──────────────────────────────────────────────────────────────┘
+          │
+          │ DEPENDENCY RULE: Web → Application (NUNCA a Infrastructure)
+          ↓
+┌─────────────────────────────────────────────────────────────────────────┐
+│                      CAPA APPLICATION (CASOS DE USO)                    │
+│                                                                         │
+│  ┌──────────────────────────────────────────────────────────────────┐ │
+│  │                      PORTS IN (Entrada)                          │ │
+│  │  ┌──────────────────┐           ┌──────────────────┐            │ │
+│  │  │   Command Ports  │           │   Query Ports    │            │ │
+│  │  │   (Escritura)    │           │   (Lectura)      │            │ │
+│  │  └────────┬─────────┘           └────────┬─────────┘            │ │
+│  └───────────┼──────────────────────────────┼──────────────────────┘ │
+│              │                              │                         │
+│  ┌───────────▼──────────────────────────────▼──────────────────────┐ │
+│  │                        USE CASES                                 │ │
+│  │                                                                  │ │
+│  │   ┌─────────────────────┐      ┌─────────────────────┐         │ │
+│  │   │  Command Use Cases  │      │  Query Use Cases    │         │ │
+│  │   │  ─────────────────  │      │  ───────────────    │         │ │
+│  │   │  • Crear            │      │  • Buscar por ID    │         │ │
+│  │   │  • Actualizar       │      │  • Listar           │         │ │
+│  │   │  • Eliminar         │      │  • Filtrar          │         │ │
+│  │   │  • Procesar         │      │  • Reportes         │         │ │
+│  │   │                     │      │                     │         │ │
+│  │   │  @Transactional     │      │  Solo lectura       │         │ │
+│  │   └──────────┬──────────┘      └──────────┬──────────┘         │ │
+│  └──────────────┼─────────────────────────────┼────────────────────┘ │
+│                 │                             │                      │
+│  ┌──────────────▼─────────────────────────────▼────────────────────┐ │
+│  │                     PORTS OUT (Salida)                           │ │
+│  │                                                                  │ │
+│  │  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐          │ │
+│  │  │Persistence││ Client   ││ Security ││ Messaging│          │ │
+│  │  │  Write   ││  Ports   ││  Port    ││  Port    ││          │ │
+│  │  │  Read    ││ (Ext MS) ││          ││          ││          │ │
+│  │  └────┬─────┘ └────┬─────┘ └────┬─────┘ └────┬─────┘          │ │
+│  └───────┼────────────┼────────────┼────────────┼────────────────┘ │
+│          │            │            │            │                   │
+│          │ Interfaces │ que son    │ implementadas                 │
+│          │ (contratos)│ por        │ en Infrastructure             │
+└──────────┼────────────┼────────────┼────────────┼───────────────────┘
+           │            │            │            │
+           │  Depende de Domain     │            │
+           ↓            ↓            ↓            ↓
+┌─────────────────────────────────────────────────────────────────────────┐
+│                       CAPA DOMAIN (NEGOCIO PURO)                        │
+│                        *** FRAMEWORK FREE ***                           │
+│                                                                         │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐                │
+│  │  Entities    │  │ Value Objects│  │  Enums       │                │
+│  │  (Agregados) │  │  (Inmutables)│  │  (Negocio)   │                │
+│  │              │  │              │  │              │                │
+│  │  • Receta    │  │  • RecetaId  │  │  • Estado    │                │
+│  │  • Producto  │  │  • Precio    │  │  • Tipo      │                │
+│  │  • Venta     │  │  • Cantidad  │  │  • Categoria │                │
+│  │              │  │              │  │              │                │
+│  └──────────────┘  └──────────────┘  └──────────────┘                │
+│                                                                         │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐                │
+│  │  Policies    │  │  Events      │  │  Exceptions  │                │
+│  │  (Reglas)    │  │  (Dominio)   │  │  (Dominio)   │                │
+│  │              │  │              │  │              │                │
+│  │  • Validar   │  │  • Created   │  │  • Business  │                │
+│  │  • Calcular  │  │  • Updated   │  │  • Validation│                │
+│  │  • Aplicar   │  │  • Deleted   │  │  • NotFound  │                │
+│  │              │  │              │  │              │                │
+│  └──────────────┘  └──────────────┘  └──────────────┘                │
+│                                                                         │
+│  ❌ NO Spring  ❌ NO JPA  ❌ NO Feign  ❌ NO Frameworks               │
+│  ✅ Solo Java estándar + lógica de negocio                            │
+└─────────────────────────────────────────────────────────────────────────┘
+           ↑                                                     ↑
+           │                                                     │
+           │ Implementa Ports                                   │
+           │                                                     │
+┌──────────┴─────────────────────────────────────────────────────┴────────┐
+│                  CAPA INFRASTRUCTURE (ADAPTADORES)                      │
+│                                                                         │
+│  ┌─────────────────────────────────────────────────────────────────┐  │
+│  │                    PERSISTENCE (CQRS)                           │  │
+│  │                                                                 │  │
+│  │  ┌──────────────────────┐      ┌──────────────────────┐        │  │
+│  │  │   WRITE (Escritura)  │      │   READ (Lectura)     │        │  │
+│  │  │   ─────────────────  │      │   ──────────────     │        │  │
+│  │  │  • JPA Entities      │      │  • Projections       │        │  │
+│  │  │  • JPA Repositories  │      │  • Native Queries    │        │  │
+│  │  │  • Write Adapters    │      │  • Read Adapters     │        │  │
+│  │  │                      │      │                      │        │  │
+│  │  │  [Oracle / Postgres] │      │  [Optimized Queries] │        │  │
+│  │  └──────────────────────┘      └──────────────────────┘        │  │
+│  └─────────────────────────────────────────────────────────────────┘  │
+│                                                                         │
+│  ┌─────────────────────────────────────────────────────────────────┐  │
+│  │               CLIENTS (Microservicios Externos + ACL)           │  │
+│  │                                                                 │  │
+│  │  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐       │  │
+│  │  │Asegurado │  │ Maestros │  │ Ipress   │  │ Reniec   │       │  │
+│  │  │          │  │          │  │          │  │          │       │  │
+│  │  │ Adapter  │  │ Adapter  │  │ Adapter  │  │ Adapter  │       │  │
+│  │  │ HTTP Cli │  │ HTTP Cli │  │ HTTP Cli │  │ HTTP Cli │       │  │
+│  │  │ ACL Map  │  │ ACL Map  │  │ ACL Map  │  │ ACL Map  │       │  │
+│  │  │ ErrorMap │  │ ErrorMap │  │ ErrorMap │  │ ErrorMap │       │  │
+│  │  └──────────┘  └──────────┘  └──────────┘  └──────────┘       │  │
+│  │                                                                 │  │
+│  │  ┌──────────┐                                                  │  │
+│  │  │  Sunat   │  (Anti-Corruption Layer = Traducción            │  │
+│  │  │          │   DTO Externo ↔ Objeto Interno)                 │  │
+│  │  │ Adapter  │                                                  │  │
+│  │  │ HTTP Cli │                                                  │  │
+│  │  │ ACL Map  │                                                  │  │
+│  │  │ ErrorMap │                                                  │  │
+│  │  └──────────┘                                                  │  │
+│  └─────────────────────────────────────────────────────────────────┘  │
+│                                                                         │
+│  ┌─────────────────────────────────────────────────────────────────┐  │
+│  │                      OTROS ADAPTADORES                          │  │
+│  │                                                                 │  │
+│  │  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐         │  │
+│  │  │  Messaging   │  │  Storage     │  │  Security    │         │  │
+│  │  │  ──────────  │  │  ────────    │  │  ────────    │         │  │
+│  │  │  • Kafka     │  │  • S3        │  │  • Context   │         │  │
+│  │  │  • RabbitMQ  │  │  • Files     │  │  • Usuario   │         │  │
+│  │  │  • Publishers│  │  • Upload    │  │  • Outbound  │         │  │
+│  │  └──────────────┘  └──────────────┘  └──────────────┘         │  │
+│  └─────────────────────────────────────────────────────────────────┘  │
+│                                                                         │
+│  ┌─────────────────────────────────────────────────────────────────┐  │
+│  │                      CONFIGURATION                              │  │
+│  │  • Spring Beans                                                 │  │
+│  │  • DataSource                                                   │  │
+│  │  • Feign Clients                                                │  │
+│  │  • Kafka / RabbitMQ                                             │  │
+│  └─────────────────────────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────────────┘
+
+
+===============================================================================
+                            FLUJO DE PETICIÓN
+===============================================================================
+
+1. Cliente HTTP → [Web] Controller recibe request
+                   ↓
+2. Web valida JWT → [Web] Security Filter
+                   ↓
+3. Mapper Web → Application DTO
+                   ↓
+4. [Application] Use Case ejecuta lógica
+                   ↓
+5. Use Case llama a [Domain] Entities (lógica de negocio)
+                   ↓
+6. Use Case llama a [Application] Port Out (interfaz)
+                   ↓
+7. [Infrastructure] Adapter implementa Port
+                   ↓
+8. Adapter llama a DB / HTTP Client / Kafka
+                   ↓
+9. Adapter mapea resultado → Domain
+                   ↓
+10. Use Case retorna Result DTO
+                   ↓
+11. Mapper Application → Web DTO
+                   ↓
+12. [Web] Controller retorna Response HTTP
+
+
+===============================================================================
+                         SEPARACIÓN CQRS
+===============================================================================
+
+COMANDO (Escritura)                    QUERY (Lectura)
+────────────────────                   ───────────────
+
+[Web] CommandController                [Web] QueryController
+       ↓                                      ↓
+[App] CommandPort                      [App] QueryPort
+       ↓                                      ↓
+[App] CommandUseCase                   [App] QueryUseCase
+       ↓                                      ↓
+[Domain] Entity (lógica)               [App] Port Out Read
+       ↓                                      ↓
+[App] Port Out Write                   [Infra] Read Adapter
+       ↓                                      ↓
+[Infra] Write Adapter                  [Infra] Projection Repository
+       ↓                                      ↓
+[Infra] JPA Repository                 [DB] Native Queries / Views
+       ↓                                      ↓
+[DB] Transactional Write               [DB] Optimized Read
+
+
+===============================================================================
+                       BENEFICIOS DE ESTA ARQUITECTURA
+===============================================================================
+
+✅ TESTABILIDAD
+   - Domain: tests unitarios puros (sin mocks)
+   - Application: tests con mocks de Ports
+   - Infrastructure: tests de integración
+
+✅ INDEPENDENCIA DE FRAMEWORKS
+   - Domain no conoce Spring/JPA
+   - Fácil cambio de tecnología
+
+✅ INDEPENDENCIA DE UI
+   - Web solo depende de Application
+   - Podemos agregar GraphQL, gRPC sin cambiar lógica
+
+✅ INDEPENDENCIA DE DB
+   - Domain no conoce JPA
+   - Podemos cambiar Oracle → PostgreSQL solo en Infra
+
+✅ INDEPENDENCIA DE AGENTES EXTERNOS
+   - ACL protege al dominio de cambios externos
+   - Cambios en API de Reniec no afectan al dominio
+
+✅ MANTENIBILIDAD
+   - Alta cohesión, bajo acoplamiento
+   - Fácil de entender y modificar
+
+✅ ESCALABILIDAD
+   - CQRS permite escalar lectura/escritura independientemente
+   - Podemos agregar réplicas de lectura
+
+✅ EVOLUCIÓN
+   - Podemos refactorizar por capas sin romper todo
+   - Agregar features no afecta código existente
+
+
+===============================================================================
+Generado: 2026-02-08
+Arquitectura: Clean + DDD + Hexagonal + CQRS
+===============================================================================
+

@@ -1,0 +1,318 @@
+ARCHIVO: ARQ_BACKEND_COMPLETA_CLEAN_DDD_PORTS_ADAPTERS_CQRS_CON_CLIENTS.txt
+AUTOR: Arquitectura Enterprise (Backend)
+FECHA: 2026-01-02 (America/Lima)
+
+===============================================================================
+ARQUITECTURA BACKEND COMPLETA (ENTERPRISE)
+Clean Architecture + DDD + Ports & Adapters + CQRS + Clients (Microservicios externos)
+Java 21 + Spring Boot 4.x + Spring 7 + (Oracle/PostgreSQL) + Microservicios
+===============================================================================
+
+0) OBJETIVO
+Estandarizar una arquitectura completa y escalable para microservicios (ej. service-reembolso)
+que:
+- Mantenga el dominio puro (sin frameworks)
+- Exponga casos de uso claros (Application)
+- Separe lectura y escritura (CQRS)
+- Implemente IO por Ports & Adapters (DB, Clients externos, Mensajería, Storage)
+- Integre microservicios externos (Asegurado, Maestros, Ipress, Reniec, Sunat, etc.)
+  mediante ACL (Anti-Corruption Layer)
+- Aplique seguridad inbound en Web y seguridad outbound en Infra
+- Sea testeable por capas
+
+===============================================================================
+1) PRINCIPIOS NO NEGOCIABLES
+===============================================================================
+
+P1) Dependency Rule (siempre):
+- domain NO depende de nada
+- application depende SOLO de domain
+- infrastructure depende de application + domain
+- web depende de application (NUNCA de infrastructure)
+
+P2) Ports & Adapters:
+- application define Ports (interfaces) para todo IO (DB, HTTP clients, storage, etc.)
+- infrastructure implementa Ports (adapters concretos con Spring/Feign/WebClient/JPA)
+
+P3) CQRS explícito:
+- Commands (Write): mutan estado y ejecutan invariantes del dominio (transaccional)
+- Queries (Read): solo lectura con read models/projections optimizados (no side-effects)
+- Read model != Write model cuando conviene performance
+
+P4) Integraciones externas SIEMPRE con ACL:
+- Los DTO del proveedor NO entran a domain ni a web
+- Se mapean a modelos internos (application result DTO o domain si aplica)
+- Errores del proveedor se traducen a errores técnicos internos (no de negocio)
+
+P5) Seguridad:
+- Inbound (HTTP/JWT/filters) vive en web/security
+- Outbound (tokens hacia otros servicios) vive en infrastructure/security
+
+===============================================================================
+2) CAPAS (RESPONSABILIDADES)
+===============================================================================
+
+2.1) DOMAIN
+- Entidades, Agregados, Value Objects, reglas, eventos, excepciones de negocio
+- Sin Spring/JPA/HTTP/JSON
+
+2.2) APPLICATION (CQRS + Ports)
+- Casos de uso (command/query)
+- DTOs de aplicación (command/query/result)
+- Ports de entrada (in) opcional
+- Ports de salida (out) obligatorios para IO
+
+2.3) INFRASTRUCTURE (Adapters)
+- Persistencia: read/write separados
+- Clients externos: por microservicio externo (asegurado, maestros, etc.)
+- Mensajería: Kafka/Rabbit/outbox
+- Storage: archivos/NFS/S3
+- Seguridad outbound: OAuth2/client tokens
+- Config técnica: datasources, feign, webclient, kafka, resilience, etc.
+
+2.4) WEB (Adapter de entrada)
+- Controllers + request/response DTO + mappers
+- Exception handler HTTP (uniforme)
+- Security inbound: JWT filter, security config, entrypoint
+
+===============================================================================
+3) ESTRUCTURA COMPLETA DE PAQUETES (RECOMENDADA)
+===============================================================================
+
+pe.gob.saludpol.servicereembolso
+  domain/
+    reembolso/                             # (opcional: por subdominio)
+      model/
+      vo/
+      policy/
+      event/
+      exception/
+    shared/
+      Result.java
+      DomainError.java
+    enums/
+
+  application/
+    dto/
+      command/
+      query/
+      result/
+    port/
+      in/                                  # interfaces de casos de uso (opcional)
+      out/                                 # PUERTOS A INFRA (OBLIGATORIO)
+        persistence/
+          ReembolsoWritePort.java
+          ReembolsoReadPort.java
+        client/
+          AseguradoPort.java
+          MaestrosPort.java
+          IpressPort.java
+          ReniecPort.java
+          SunatPort.java
+        security/
+          ObtenerUsuarioAutenticadoPort.java
+        messaging/
+          EventPublisherPort.java
+        storage/
+          FileStoragePort.java
+    usecase/
+      command/
+        reembolso/
+          ... handlers write
+      query/
+        reembolso/
+          ... handlers read
+    mapper/                                # SOLO si mapea AppDTO<->Domain (sin infra)
+
+  infrastructure/
+    config/
+      DataSourceConfig.java
+      FeignConfig.java
+      WebClientConfig.java
+      ResilienceConfig.java
+      JacksonConfig.java
+
+    persistence/
+      write/
+        entity/
+        repository/                        # JpaRepository write
+        mapper/                            # Entity <-> Domain
+        adapter/                           # implements ReembolsoWritePort
+      read/
+        projection/                        # interfaces/clases para lectura
+        repository/                        # consultas optimizadas (nativas/criteria)
+        adapter/                           # implements ReembolsoReadPort
+
+    client/                                # OUTBOUND: microservicios externos (ACL)
+      asegurado/
+        adapter/
+          AseguradoClientAdapter.java      # implements AseguradoPort
+        http/
+          AseguradoFeignClient.java        # o WebClient
+        dto/
+          request/
+          response/
+        mapper/
+          AseguradoAclMapper.java
+        error/
+          AseguradoErrorDecoder.java
+          AseguradoClientException.java
+        config/
+          AseguradoClientConfig.java
+
+      maestros/
+        adapter/
+        http/
+        dto/
+        mapper/
+        error/
+        config/
+
+      ipress/
+        adapter/
+        http/
+        dto/
+        mapper/
+        error/
+        config/
+
+      reniec/
+        adapter/
+        http/
+        dto/
+        mapper/
+        error/
+        config/
+
+      sunat/
+        adapter/
+        http/
+        dto/
+        mapper/
+        error/
+        config/
+
+    messaging/
+      outbox/                              # opcional recomendado
+        entity/
+        repository/
+        adapter/                           # publisher/outbox processor
+      kafka/                               # si aplica
+        producer/
+        consumer/
+
+    storage/
+      adapter/
+        NfsStorageAdapter.java             # implements FileStoragePort
+        S3StorageAdapter.java              # implements FileStoragePort
+
+    security/
+      outbound/
+        TokenProviderAdapter.java          # tokens para consumir servicios externos
+        OAuth2ClientConfig.java
+
+  web/
+    controller/
+      ReembolsoController.java
+    dto/
+      request/
+      response/
+    mapper/
+      ReembolsoWebMapper.java
+    exception/
+      GlobalExceptionHandler.java
+      ApiErrorResponse.java
+    security/
+      JwtAuthFilter.java
+      JwtUtil.java
+      SecurityConfig.java
+      AuthenticationEntryPointImpl.java
+      AccessDeniedHandlerImpl.java
+
+ServiceReembolsoApplication.java
+
+===============================================================================
+4) REGLAS POR TIPO DE ADAPTER (IMPORTANTE)
+===============================================================================
+
+4.1) Persistencia (DB)
+- Write side: entities JPA + repos write + mapper + adapter write
+- Read side: projections + repos read optimizados + adapter read
+- Application solo conoce Ports (Read/Write), no conoce JPA.
+
+4.2) Clients (Asegurado/Maestros/etc.)
+- Cada microservicio externo = un “paquete proveedor” dentro de infrastructure/client
+- Se usa ACL:
+  - DTO externo (contract del proveedor) queda en infrastructure/client/<prov>/dto
+  - Mapper ACL convierte DTO externo -> modelo interno (result dto o domain)
+- Errores:
+  - error decoder/handler convierte fallas del proveedor a excepciones técnicas internas
+
+4.3) Mensajería
+- Application dispara evento (via port/out messaging) o registra outbox
+- Infrastructure publica (kafka/rabbit) con retry controlado
+
+4.4) Seguridad
+- Inbound: JWT filter y config en web/security
+- Obtener usuario actual:
+  - Port: application/port/out/security/ObtenerUsuarioAutenticadoPort
+  - Adapter: infrastructure/security/... lee SecurityContextHolder
+
+===============================================================================
+5) CQRS (IMPLEMENTACIÓN PRÁCTICA)
+===============================================================================
+
+WRITE (Commands)
+- application/usecase/command/**
+- Transaccional
+- Usa dominio (agregados)
+- Usa ports out write (DB) y ports out client (si requiere validar con servicios externos)
+- Opcional: genera eventos/outbox
+
+READ (Queries)
+- application/usecase/query/**
+- Retorna Read Models (result/projection)
+- Usa ports out read (DB read optimized) y ports out client (si requiere enriquecer lectura)
+- No modifica estado
+
+REGLA:
+- No hacer “joins pesados” en write si no es necesario.
+- No cargar agregados para listados/reportes.
+
+===============================================================================
+6) EJEMPLO DE PUERTOS PARA CLIENTS (APPLICATION)
+===============================================================================
+
+application/port/out/client/AseguradoPort.java
+- Optional<AseguradoDTO> buscarPorDni(String dni);
+
+application/port/out/client/MaestrosPort.java
+- List<Cie10DTO> buscarCie10(String texto, int limit);
+- List<UbigeoDTO> buscarUbigeo(String filtro);
+
+application/port/out/client/IpressPort.java
+- Optional<IpressDTO> buscarPorCodigo(String codigo);
+
+application/port/out/client/ReniecPort.java
+- Optional<PersonaReniecDTO> consultarDni(String dni);
+
+application/port/out/client/SunatPort.java
+- Optional<EmpresaSunatDTO> consultarRuc(String ruc);
+
+===============================================================================
+7) CHECKLIST ANTI-CHACOTA (VALIDACIÓN FINAL)
+===============================================================================
+
+[ ] Domain no tiene Spring/JPA ni conoce JWT/HTTP/DB
+[ ] Web no invoca repos ni usa entities JPA
+[ ] Application define ports y usecases separados (command/query)
+[ ] Infrastructure implementa ports y separa persistence read/write
+[ ] infrastructure/client por proveedor con ACL + error handling
+[ ] Seguridad inbound en web/security; outbound en infra/security/outbound
+[ ] DTO externo (proveedor) NO sale de infrastructure/client
+[ ] Queries sin side-effects; Commands transaccionales
+[ ] GlobalExceptionHandler estandariza respuestas (traceId, code, message)
+
+===============================================================================
+FIN DEL DOCUMENTO
+===============================================================================

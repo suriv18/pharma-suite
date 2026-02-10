@@ -1,0 +1,488 @@
+ARCHIVO: ARQ_BACKEND_JAVA21_SPRINGBOOT_CLEAN_DDD_PORTS_ADAPTERS_CQRS_v2.txt
+AUTOR: (Arquitectura Backend) — Estándar Enterprise (Actualizado)
+FECHA: 2026-01-02 (America/Lima)
+
+===============================================================================
+ARQUITECTURA BACKEND (JAVA 21) — ENTERPRISE STANDARD (v2)
+Clean Architecture + DDD + Ports & Adapters + CQRS
+(Spring Boot 4.x / Spring 7 / Oracle 19c / PostgreSQL / Microservicios)
+===============================================================================
+
+0) PROPÓSITO
+Definir un estándar de arquitectura backend para microservicios que garantice:
+- Mantenibilidad y escalabilidad (técnica y organizacional)
+- Alta cohesión / bajo acoplamiento
+- Dominio puro (independiente de frameworks)
+- Separación estricta de capas (Dependency Rule)
+- CQRS explícito (Write vs Read) con persistencia separada
+- Integraciones seguras (ACL) y consistencia (eventos/outbox opcional)
+- Observabilidad y resiliencia (timeouts, retries, tracing)
+
+===============================================================================
+1) PRINCIPIOS NO NEGOCIABLES
+===============================================================================
+
+P1) Dependency Rule (dependencias unidireccionales)
+- domain NO depende de nadie
+- application depende SOLO de domain
+- infrastructure depende de application + domain
+- web depende de application (nunca de infrastructure)
+
+P2) Dominio independiente (framework-free)
+- Domain no contiene anotaciones Spring/JPA, ni conoce DB, HTTP, mensajería.
+- Domain = Java estándar + código del negocio.
+
+P3) Ports & Adapters (IO desacoplado)
+- Toda interacción externa se hace vía Ports (interfaces) en application/port/out
+- Infrastructure implementa ports (adapters)
+
+P4) CQRS explícito
+- Commands (write) cambian estado, ejecutan invariantes del dominio y son transaccionales.
+- Queries (read) solo leen y retornan Read Models (Projections/DTOs optimizados).
+- Read model != Write model (por performance y claridad).
+
+P5) Seguridad por capa
+- Seguridad inbound HTTP (Spring Security, filtros JWT) vive en web/security.
+- Seguridad outbound (tokens hacia otros servicios) puede vivir en infrastructure/security.
+- Domain no conoce seguridad.
+
+===============================================================================
+2) CAPAS: RESPONSABILIDADES Y PROHIBICIONES
+===============================================================================
+
+2.1) DOMAIN (Core del negocio)
+Responsabilidad:
+- Modelo del dominio: reglas, invariantes, comportamiento, lenguaje ubicuo.
+
+Contiene:
+- model/ (Aggregates, Entities)
+- vo/ (Value Objects)
+- event/ (Domain Events puros)
+- exception/ (BusinessRuleException, DomainException)
+- enums/
+
+Permitido:
+- Java estándar y clases del propio módulo domain.
+
+Prohibido:
+- Spring/JPA/Hibernate/WebClient/Feign/KafkaTemplate/etc.
+- Anotaciones @Entity/@Service/@Component/@Repository
+- Dependencias a application/infrastructure/web
+
+Reglas clave:
+- Los Aggregates protegen invariantes (mutaciones solo por métodos del agregado).
+- Value Objects inmutables.
+- Evitar “anemic domain model”.
+
+2.2) APPLICATION (Use Cases) + CQRS
+Responsabilidad:
+- Orquestación de casos de uso, reglas de flujo, transacciones, idempotencia.
+- Definición de Ports (interfaces).
+
+Estructura CQRS (OBLIGATORIA):
+- usecase/command/  -> casos de uso de escritura (mutaciones)
+- usecase/query/    -> casos de uso de lectura (consultas)
+- dto/command/      -> DTOs de entrada para comandos
+- dto/query/        -> DTOs de entrada para consultas
+- dto/result/       -> DTOs de salida (resultados)
+- port/in/          -> (opcional recomendado) interfaces de entrada (UseCase API)
+- port/out/         -> interfaces hacia infraestructura (repos, clients, storage, messaging)
+
+Permitido:
+- Depender de domain.
+- Definir ports.
+
+Prohibido:
+- Usar JPA/SQL/JDBC/Feign/WebClient/KafkaTemplate en application.
+- Exponer entidades JPA en DTOs de application.
+- Consultas masivas complejas dentro de command handlers.
+
+Transacciones:
+- Commands: transaccionales a nivel de usecase (application).
+- Queries: no transaccionales (o readOnly si se justifica).
+
+2.3) INFRASTRUCTURE (Adapters tecnológicos)
+Responsabilidad:
+- Implementar ports definidos en application.
+- Conectar con DB, mensajería, almacenamiento, servicios externos.
+- Persistencia CQRS separada: READ vs WRITE.
+
+Estructura (IMPLEMENTADA):
+- persistence/read/
+  - adapter/         -> implementa puertos de lectura (Read Ports)
+  - projection/      -> proyecciones/DTOs de lectura (interfaces o clases)
+  - repository/      -> repos/consultas optimizadas (Spring Data, SQL nativo, etc.)
+
+- persistence/write/
+  - adapter/         -> implementa puertos de escritura (Write Ports)
+  - entity/          -> JPA Entities (mapeo tablas)
+  - mapper/          -> Entity <-> Domain
+  - repository/      -> JpaRepository (write)
+
+Otros adapters tecnológicos:
+- messaging/         -> Kafka/Rabbit/outbox/publishers (si aplica)
+- storage/           -> archivos/S3/NFS (si aplica)
+- security/          -> outbound auth (si aplica)
+- config/            -> datasources, kafka, feign, cache, etc.
+- adapter/           -> (solo si es genérico; preferir client/messaging/storage específicos)
+
+Permitido:
+- Spring/JPA/Hibernate/Feign/WebClient/Kafka/etc.
+- Conocer application + domain para implementar ports.
+
+Prohibido:
+- Lógica de negocio/invariantes.
+- Depender de web (controllers, request/response).
+- Exponer entity JPA fuera de infrastructure.
+
+2.4) WEB (Adapter de entrada HTTP/API)
+Responsabilidad:
+- Exponer API REST/GraphQL.
+- Validar contrato HTTP, mapear request/response y delegar en application.
+- Manejo uniforme de errores HTTP.
+- Seguridad inbound HTTP.
+
+Estructura (IMPLEMENTADA):
+- controller/
+- dto/request/
+- dto/response/
+- mapper/            -> WebDTO <-> ApplicationDTO
+- exception/         -> GlobalExceptionHandler, ApiErrorResponse
+- security/          -> Spring Security inbound (filters/config)
+
+Permitido:
+- Anotaciones Spring Web/Spring Security.
+- Llamar SOLO a application (ports in o handlers).
+
+Prohibido:
+- Llamar repositorios.
+- Usar entidades JPA como payload.
+- Poner lógica de negocio.
+
+===============================================================================
+3) ESTRUCTURA REAL DEL PROYECTO (ACTUALIZADA)
+===============================================================================
+
+pe.gob.saludpol.servicereembolso
+  application/
+    dto/
+      command/
+      query/
+      result/
+    mapper/
+    port/
+      in/
+      out/
+    usecase/
+      command/
+      query/
+
+  domain/
+    enums/
+    event/
+    exception/
+    model/
+    vo/
+
+  infrastructure/
+    adapter/                  # (solo genérico si aplica)
+    config/
+    messaging/
+    persistence/
+      read/
+        adapter/
+        projection/
+        repository/
+      write/
+        adapter/
+        entity/
+        mapper/
+        repository/
+    security/                 # outbound (si aplica)
+    storage/                  # fs/s3/nfs (si aplica)
+
+  web/
+    controller/
+    dto/
+      request/
+      response/
+    exception/
+    mapper/
+    security/                 # inbound (Spring Security)
+
+ServiceReembolsoApplication (SpringBoot main)
+
+===============================================================================
+4) CQRS — REGLAS DE IMPLEMENTACIÓN (ENTERPRISE)
+===============================================================================
+
+4.1) WRITE SIDE (Commands)
+- Flujo típico:
+  1) Web Controller -> UseCase Command (application/usecase/command)
+  2) Validaciones de flujo (application)
+  3) Cargar Aggregate (por port/out write)
+  4) Ejecutar comportamiento del Domain (invariantes)
+  5) Persistir cambios (port/out write)
+  6) (Opcional) Emitir eventos y publicar (outbox/publisher en infra/messaging)
+
+Requisitos:
+- @Transactional en el command usecase (application).
+- No SQL/JPA en application.
+- Entity JPA solo en infrastructure/persistence/write/entity.
+
+4.2) READ SIDE (Queries)
+- Flujo típico:
+  1) Web Controller -> UseCase Query (application/usecase/query)
+  2) Llamar port/out read
+  3) Retornar Read Model (projection/DTO optimizado)
+- Requisitos:
+  - Queries NO mutan estado
+  - Queries NO cargan aggregates para listados/reportes
+  - Read models viven en application/dto/result o application/query views, y/o
+    projections en infrastructure/persistence/read/projection (según criterio)
+
+===============================================================================
+5) VALIDACIÓN (QUIÉN VALIDA QUÉ)
+===============================================================================
+
+WEB:
+- Validación de contrato (Bean Validation en request DTOs)
+- Formato, required, rangos básicos
+
+APPLICATION:
+- Precondiciones del caso de uso (existencias, permisos, ventanas, idempotencia)
+- Coordinación de ports
+
+DOMAIN:
+- Invariantes (reglas que “nunca deben violarse”)
+- Transiciones de estado válidas
+
+===============================================================================
+6) ERRORES (ESTÁNDAR)
+===============================================================================
+
+Domain:
+- BusinessRuleException / DomainException (códigos de error)
+Application:
+- UseCaseException / PreconditionException (si aplica)
+Infrastructure:
+- TechnicalException (DB, network, timeouts)
+
+Web:
+- GlobalExceptionHandler:
+  - HTTP status correcto
+  - body estándar: traceId, code, message, details
+
+===============================================================================
+7) TESTING (MÍNIMO ENTERPRISE)
+===============================================================================
+
+Unit tests
+- Domain: agregados/VO/rules sin Spring
+- Application: usecases con ports mock
+
+Integration tests
+- Infrastructure write/read repositories con DB real/testcontainers
+- Messaging/storage con mocks o testcontainers según necesidad
+
+Web tests
+- Controller slice tests (MockMvc/WebTestClient)
+- Contract tests (OpenAPI/consumer-driven) si hay microservicios integrados
+
+===============================================================================
+8) CHECKLIST ANTI-CHACOTA (PR REVIEW)
+===============================================================================
+
+Arquitectura
+[ ] Domain sin Spring/JPA/anotaciones
+[ ] Web no llama repositorios
+[ ] Entities JPA solo en infrastructure/persistence/write/entity
+[ ] CQRS: application/usecase/command y application/usecase/query
+[ ] Persistencia separada: infrastructure/persistence/read vs write
+[ ] Ports en application/port/out y adapters en infrastructure/**
+[ ] Seguridad inbound en web/security (no en domain/application)
+
+Calidad
+[ ] Queries sin side-effects
+[ ] Commands transaccionales en application
+[ ] Errores normalizados con GlobalExceptionHandler
+[ ] Tests por capa presentes
+
+===============================================================================
+FIN DEL DOCUMENTO
+===============================================================================
+
+
+
+ARCHIVO: ESTRUCTURA_INFRA_CLIENT_IPRESS_RENIEC_SUNAT.txt
+FECHA: 2026-01-02
+
+===============================================================================
+PAQUETE: infrastructure/client
+OBJETIVO: Integraciones OUTBOUND (llamadas a servicios externos) con ACL
+===============================================================================
+
+REGLA DE ORO
+- application/port/out define las interfaces (Ports).
+- infrastructure/client implementa esos Ports (Adapters).
+- Los modelos/DTO del proveedor NO deben entrar al domain ni al web.
+- Se debe usar ACL (mappers/translator) para convertir:
+  DTO externo <-> DTO interno (application) o modelos de dominio (si aplica).
+
+===============================================================================
+1) ESTRUCTURA RECOMENDADA POR PROVEEDOR
+===============================================================================
+
+infrastructure/
+  client/
+    ipress/
+      adapter/
+        IpressClientAdapter.java            # implements IpressPort (application)
+      http/                                 # Feign o WebClient
+        IpressFeignClient.java              # o IpressWebClient.java
+      dto/
+        request/
+          IpressByIdRequest.java            # según contrato del proveedor
+        response/
+          IpressResponse.java
+          IpressListResponse.java
+      mapper/
+        IpressAclMapper.java                # externo -> interno (ACL)
+      config/
+        IpressClientConfig.java             # timeouts, interceptors, encoder/decoder
+      error/
+        IpressErrorDecoder.java             # Feign ErrorDecoder o handler WebClient
+        IpressClientException.java          # excepción técnica del proveedor
+      constant/
+        IpressEndpoints.java                # rutas si aplica
+      test/
+        IpressClientAdapterTest.java         # tests con WireMock (opcional)
+
+    reniec/
+      adapter/
+        ReniecClientAdapter.java            # implements ReniecPort
+      http/
+        ReniecFeignClient.java              # o ReniecWebClient.java
+      dto/
+        request/
+          ReniecDniRequest.java
+        response/
+          ReniecPersonaResponse.java
+      mapper/
+        ReniecAclMapper.java                # externo -> PersonaReniecDTO interno
+      config/
+        ReniecClientConfig.java
+      error/
+        ReniecErrorDecoder.java
+        ReniecClientException.java
+      constant/
+        ReniecEndpoints.java
+      test/
+        ReniecClientAdapterTest.java
+
+    sunat/
+      adapter/
+        SunatClientAdapter.java             # implements SunatPort
+      http/
+        SunatFeignClient.java               # o SunatWebClient.java
+      dto/
+        request/
+          SunatRucRequest.java
+        response/
+          SunatRucResponse.java
+          SunatEmpresaResponse.java
+      mapper/
+        SunatAclMapper.java                 # externo -> EmpresaSunatDTO interno
+      config/
+        SunatClientConfig.java
+      error/
+        SunatErrorDecoder.java
+        SunatClientException.java
+      constant/
+        SunatEndpoints.java
+      test/
+        SunatClientAdapterTest.java
+
+===============================================================================
+2) QUÉ VA EN CADA SUBPAQUETE (CONTRATO)
+===============================================================================
+
+adapter/
+- Implementación del Port definido en application/port/out.
+- Orquesta la llamada externa + mapping ACL + manejo de errores técnicos.
+- NO contiene reglas de negocio del dominio.
+
+http/
+- Cliente HTTP concreto:
+  - Feign: interfaces @FeignClient
+  - WebClient: clase con llamadas reactivas
+- Aquí van también interceptores específicos del cliente.
+
+dto/
+- DTOs EXACTOS del proveedor (request/response).
+- Son modelos “externos”. No se reutilizan como DTO web ni domain.
+
+mapper/
+- ACL (Anti-Corruption Layer):
+  - Convierte DTO externo -> DTO interno (application/dto/result o domain model si aplica)
+  - Convierte DTO interno -> DTO externo (request) si aplica.
+- Aquí se resuelven diferencias de nombres/códigos/formatos.
+
+config/
+- Configuración del cliente:
+  - timeouts, baseUrl, headers
+  - auth outbound (token/api-key)
+  - retry/circuit breaker si se usa resilience4j
+  - Feign: Encoder/Decoder, Contract, Logger, ErrorDecoder
+
+error/
+- Manejo de errores de integración:
+  - Feign ErrorDecoder / WebClient error handler
+  - excepciones técnicas: ReniecClientException, SunatClientException, etc.
+- Traducir HTTP status del proveedor a errores internos técnicos (NO de negocio).
+
+constant/
+- Endpoints/rutas o constantes de integración (opcional).
+
+test/
+- Tests de integración del cliente con WireMock/MockWebServer (opcional).
+
+===============================================================================
+3) PUERTOS (application/port/out) QUE DEBES TENER
+===============================================================================
+
+application/port/out/
+  IpressPort.java
+  ReniecPort.java
+  SunatPort.java
+
+Regla:
+- Los Ports deben exponer métodos orientados al caso de uso, NO al proveedor.
+  (Ej: buscarIpressPorCodigo(...) en vez de getByEndpointX)
+
+===============================================================================
+4) REGLAS DE CALIDAD (ENTERPRISE)
+===============================================================================
+
+- Timeouts obligatorios (connect/read).
+- Retries solo para errores transitorios (5xx, timeouts) y con backoff.
+- Circuit breaker (si el proveedor es crítico).
+- Logs con correlationId/traceId.
+- No propagar DTO externo fuera de infrastructure/client.
+- No mapear reglas de negocio aquí (solo traducción técnica/estructura).
+
+===============================================================================
+5) FLUJO IDEAL (EJEMPLO)
+===============================================================================
+
+Web Controller
+  -> Application UseCase (Command/Query)
+      -> Port Out (ReniecPort)
+          -> infrastructure/client/reniec/adapter/ReniecClientAdapter
+              -> ReniecFeignClient/WebClient
+              -> ReniecAclMapper (externo -> interno)
+              -> retorna DTO interno a Application
+
+===============================================================================
+FIN
+===============================================================================

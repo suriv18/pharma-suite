@@ -1,0 +1,265 @@
+================================================================================
+DIAGRAMA DE ARQUITECTURA - SERVICE USERS
+Clean Architecture + DDD + Ports & Adapters + CQRS
+================================================================================
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                              WEB LAYER (HTTP)                               │
+│ ┌─────────────┐  ┌──────────────┐  ┌────────────┐  ┌───────────────────┐  │
+│ │ Controllers │  │ Request/Resp │  │  Security  │  │ Exception Handler │  │
+│ │   (REST)    │  │     DTOs     │  │  (JWT)     │  │  (@ControllerAdv) │  │
+│ └─────────────┘  └──────────────┘  └────────────┘  └───────────────────┘  │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                      │
+                                      │ (depende)
+                                      ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         APPLICATION LAYER (Casos de Uso)                    │
+│ ┌───────────────────────────────────────────────────────────────────────┐  │
+│ │                            PORTS (Interfaces)                         │  │
+│ │  ┌──────────────┐                              ┌──────────────────┐  │  │
+│ │  │   PORT IN    │                              │    PORTS OUT     │  │  │
+│ │  │              │                              │                  │  │  │
+│ │  │  UseCases    │                              │  - Persistence   │  │  │
+│ │  │ (Commands &  │                              │  - Clients       │  │  │
+│ │  │   Queries)   │                              │  - Security      │  │  │
+│ │  │              │                              │  - Messaging     │  │  │
+│ │  └──────────────┘                              │  - Storage       │  │  │
+│ │                                                 └──────────────────┘  │  │
+│ └───────────────────────────────────────────────────────────────────────┘  │
+│                                                                             │
+│ ┌──────────────────┐  ┌──────────────────┐  ┌─────────────────────────┐  │
+│ │   COMMANDS       │  │    QUERIES       │  │       RESULTS           │  │
+│ │   (Write DTOs)   │  │   (Read DTOs)    │  │    (Output DTOs)        │  │
+│ └──────────────────┘  └──────────────────┘  └─────────────────────────┘  │
+│                                                                             │
+│ ┌─────────────────────────────────────────────────────────────────────┐   │
+│ │                      USE CASES (Orquestación)                       │   │
+│ │   ┌────────────────────┐          ┌────────────────────┐           │   │
+│ │   │  Command UseCases  │          │  Query UseCases    │           │   │
+│ │   │  (Transaccional)   │          │  (Solo Lectura)    │           │   │
+│ │   └────────────────────┘          └────────────────────┘           │   │
+│ └─────────────────────────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                      │
+                                      │ (depende)
+                                      ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                    DOMAIN LAYER (Lógica de Negocio Pura)                   │
+│                           *** FRAMEWORK FREE ***                            │
+│ ┌─────────────┐  ┌──────────────┐  ┌────────────┐  ┌──────────────────┐  │
+│ │   Models    │  │ Value Objects│  │  Policies  │  │    Exceptions    │  │
+│ │ (Entities & │  │    (VOs)     │  │  (Rules)   │  │   (Business)     │  │
+│ │  Aggregates)│  │              │  │            │  │                  │  │
+│ └─────────────┘  └──────────────┘  └────────────┘  └──────────────────┘  │
+│                                                                             │
+│ ┌─────────────┐  ┌──────────────┐                                         │
+│ │   Events    │  │    Enums     │                                         │
+│ │  (Domain)   │  │              │                                         │
+│ └─────────────┘  └──────────────┘                                         │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                      ▲
+                                      │ (implementa)
+                                      │
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                   INFRASTRUCTURE LAYER (Detalles Técnicos)                  │
+│                                                                             │
+│ ┌───────────────────────────────────────────────────────────────────────┐  │
+│ │                    PERSISTENCE (CQRS Separado)                        │  │
+│ │  ┌──────────────────────┐              ┌──────────────────────┐      │  │
+│ │  │   WRITE SIDE         │              │    READ SIDE         │      │  │
+│ │  │  ┌────────────────┐  │              │  ┌────────────────┐  │      │  │
+│ │  │  │ JPA Entities   │  │              │  │  Projections   │  │      │  │
+│ │  │  │ Repositories   │  │              │  │  (Optimized)   │  │      │  │
+│ │  │  │ Adapters       │  │              │  │  Native Queries│  │      │  │
+│ │  │  └────────────────┘  │              │  │  JDBC Template │  │      │  │
+│ │  │                      │              │  └────────────────┘  │      │  │
+│ │  └──────────────────────┘              └──────────────────────┘      │  │
+│ └───────────────────────────────────────────────────────────────────────┘  │
+│                                                                             │
+│ ┌───────────────────────────────────────────────────────────────────────┐  │
+│ │                   CLIENTS (ACL - Anti-Corruption Layer)               │  │
+│ │  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐   │  │
+│ │  │Asegurado │ │ Maestros │ │  Ipress  │ │  Reniec  │ │  Sunat   │   │  │
+│ │  │          │ │          │ │          │ │          │ │          │   │  │
+│ │  │ Adapter  │ │ Adapter  │ │ Adapter  │ │ Adapter  │ │ Adapter  │   │  │
+│ │  │ HTTP     │ │ HTTP     │ │ HTTP     │ │ HTTP     │ │ HTTP     │   │  │
+│ │  │ DTO ext  │ │ DTO ext  │ │ DTO ext  │ │ DTO ext  │ │ DTO ext  │   │  │
+│ │  │ Mapper   │ │ Mapper   │ │ Mapper   │ │ Mapper   │ │ Mapper   │   │  │
+│ │  │ Error    │ │ Error    │ │ Error    │ │ Error    │ │ Error    │   │  │
+│ │  └──────────┘ └──────────┘ └──────────┘ └──────────┘ └──────────┘   │  │
+│ └───────────────────────────────────────────────────────────────────────┘  │
+│                                                                             │
+│ ┌─────────────┐  ┌──────────────┐  ┌────────────┐  ┌──────────────────┐  │
+│ │  Security   │  │  Messaging   │  │  Storage   │  │     Config       │  │
+│ │  (Outbound) │  │  (Kafka/MQ)  │  │  (S3/Minio)│  │  (Spring Beans)  │  │
+│ └─────────────┘  └──────────────┘  └────────────┘  └──────────────────┘  │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+================================================================================
+FLUJO DE DATOS - COMMAND (Escritura)
+================================================================================
+
+HTTP Request
+    ↓
+[Web Controller] ← valida request DTO
+    ↓
+[Web Mapper] ← convierte Request → Command
+    ↓
+[Application UseCase (Command)] ← orquesta
+    ↓
+[Domain Model] ← ejecuta lógica de negocio
+    ↓
+[Persistence Port] ← interface
+    ↓
+[Write Adapter] ← implementa port
+    ↓
+[JPA Entity + Repository] ← persiste
+    ↓
+[Database] ← datos guardados
+
+================================================================================
+FLUJO DE DATOS - QUERY (Lectura)
+================================================================================
+
+HTTP Request
+    ↓
+[Web Controller] ← valida request DTO
+    ↓
+[Web Mapper] ← convierte Request → Query
+    ↓
+[Application UseCase (Query)] ← orquesta lectura
+    ↓
+[Persistence Read Port] ← interface de lectura
+    ↓
+[Read Adapter] ← implementa port
+    ↓
+[Projection + Native Query / JDBC] ← consulta optimizada
+    ↓
+[Database] ← datos leídos
+    ↓
+[Result DTO] ← retorna
+    ↓
+[Web Mapper] ← Result → Response
+    ↓
+HTTP Response
+
+================================================================================
+FLUJO DE INTEGRACIÓN CON CLIENTE EXTERNO (ACL)
+================================================================================
+
+[Application UseCase]
+    ↓
+[Client Port] ← interface interna
+    ↓
+[Client Adapter] ← implementación
+    │
+    ├─→ [Mapper] ← convierte Domain → DTO externo (request)
+    │
+    ├─→ [HTTP Client (Feign/RestClient)] ← llama servicio externo
+    │       ↓
+    │   [External Service API] ← microservicio externo
+    │       ↓
+    │   [External Response DTO]
+    │
+    ├─→ [Mapper] ← convierte DTO externo → Domain (response)
+    │
+    └─→ [Error Handler] ← traduce errores externos → TechnicalException
+    ↓
+[Retorna modelo interno a Application]
+
+================================================================================
+FLUJO DE SEGURIDAD
+================================================================================
+
+INBOUND (Autenticación)
+───────────────────────
+HTTP Request con JWT
+    ↓
+[JwtAuthFilter] ← valida token
+    ↓
+[JwtUtil] ← decodifica y valida claims
+    ↓
+[SecurityContext] ← almacena usuario autenticado
+    ↓
+[Controller] ← request autenticado
+
+
+OUTBOUND (Obtener Usuario Actual)
+──────────────────────────────────
+[Application UseCase]
+    ↓
+[GetCurrentUserPort] ← interface
+    ↓
+[SecurityContextUsuarioAdapter] ← implementación en infrastructure
+    ↓
+[SecurityContextHolder] ← lee Spring SecurityContext
+    ↓
+[Retorna usuario sin dependencias de Spring a Application]
+
+================================================================================
+DEPENDENCY RULE (Regla de Oro)
+================================================================================
+
+                     ┌──────────┐
+                     │   Web    │ ──┐
+                     └──────────┘   │
+                                    │
+                  ┌─────────────────┼────────────────┐
+                  │                 │                │
+                  │                 ▼                │
+                  │         ┌──────────────┐         │
+                  │         │ Application  │         │
+                  │         └──────────────┘         │
+                  │                 │                │
+                  │                 ▼                │
+                  │         ┌──────────────┐         │
+                  │         │   Domain     │         │
+                  │         │ (framework   │         │
+                  │         │    free)     │         │
+                  │         └──────────────┘         │
+                  │                 ▲                │
+                  │                 │                │
+                  └─────────────────┼────────────────┘
+                                    │
+                     ┌──────────────┘
+                     │
+              ┌──────────────┐
+              │Infrastructure│
+              │ (implementa  │
+              │   ports)     │
+              └──────────────┘
+
+⚠️  REGLAS CRÍTICAS:
+1. Domain NO depende de nadie
+2. Application depende SOLO de Domain
+3. Infrastructure depende de Application + Domain
+4. Web depende SOLO de Application (NUNCA de Infrastructure)
+5. Infrastructure implementa Ports definidos en Application
+
+================================================================================
+PATRONES APLICADOS
+================================================================================
+
+✓ Clean Architecture      → Separación por capas con Dependency Rule
+✓ DDD                     → Domain rico, Value Objects, Aggregates
+✓ Hexagonal               → Ports & Adapters para desacoplamiento
+✓ CQRS                    → Commands vs Queries (Write/Read separados)
+✓ ACL                     → Anti-Corruption Layer para clientes externos
+✓ Repository              → Abstracción de persistencia
+✓ Mapper                  → Transformación entre capas
+✓ Strategy                → Policies en domain
+✓ Adapter                 → Implementación de ports
+✓ Dependency Injection    → Inversión de control (Spring)
+
+================================================================================
+PRINCIPIOS SOLID
+================================================================================
+
+S - Single Responsibility → Cada clase tiene UNA sola responsabilidad
+O - Open/Closed          → Extensión por composición, no modificación
+L - Liskov Substitution  → Contratos sólidos en interfaces (ports)
+I - Interface Segregation → Ports pequeños y específicos
+D - Dependency Inversion  → Dependencias hacia abstracciones (ports)
+
+================================================================================
